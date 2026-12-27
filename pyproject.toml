@@ -1,0 +1,12 @@
+[project]
+name = "sqlite-sync-core-monorepo"
+version = "0.1.0"
+description = "Security-first, local-first multi-platform SQLite database & sync core with self-hosted relay and legacy bridge."
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=42.0.0",
+    "argon2-cffi>=21.1.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,29 @@
+[Unit]
+Description=sqlite-sync-core self-hosted sync-relay service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sync-relay
+Group=sync-relay
+WorkingDirectory=/opt/sqlite-sync-core
+Environment=PYTHONPATH=/opt/sqlite-sync-core/packages/sync-core:/opt/sqlite-sync-core/services/sync-relay
+EnvironmentFile=/etc/sync-relay/sync-relay.env
+ExecStart=/usr/bin/python3 -m sync_relay.server
+Restart=on-failure
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sync-relay
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

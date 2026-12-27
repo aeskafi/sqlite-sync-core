@@ -1,0 +1,53 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments & build artifacts
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+
+# SQLite databases & WAL/SHM sidecar files
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.env
+
+# Local sandbox runtime data, keystores & snapshots
+sandbox-data/
+data/
+keys/
+snapshots/
+*.ed25519
+*.pem
+*.key
+*.bundle.json
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/

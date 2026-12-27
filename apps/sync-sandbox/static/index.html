@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>sqlite-sync-core Sandbox Console</title>
+  <style>
+    :root {
+      --bg: #0c0e12; --panel: #151922; --border: #2a3140;
+      --fg: #eef2f7; --muted: #93a0b8; --accent: #38bdf8;
+      --ok: #22c55e; --warn: #f59e0b; --err: #ef4444; --sync: #60a5fa;
+    }
+    * { box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font-size: 13px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 16px; border-bottom: 1px solid var(--border); background: #10141c;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 12px; padding: 12px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      padding: 12px; margin-bottom: 12px;
+    }
+    h2 { margin: 0 0 8px 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+    input, textarea, select, button {
+      background: #0d1118; color: var(--fg); border: 1px solid var(--border);
+      padding: 6px 8px; font-size: 12px;
+    }
+    input, textarea, select { width: 100%; }
+    button { cursor: pointer; background: #1e2636; white-space: nowrap; }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: #0369a1; border-color: #38bdf8; font-weight: bold; }
+    button.danger { background: #451a1a; border-color: var(--err); color: #fecaca; }
+    .badge {
+      padding: 3px 8px; font-weight: bold; font-size: 11px; text-transform: uppercase;
+      border: 1px solid var(--border);
+    }
+    .b-Synced { color: var(--ok); border-color: var(--ok); }
+    .b-Syncing { color: var(--sync); border-color: var(--sync); }
+    .b-Offline { color: var(--muted); border-color: var(--muted); }
+    .b-Conflict { color: var(--warn); border-color: var(--warn); }
+    .b-Auth { color: var(--err); border-color: var(--err); }
+    .warn-box {
+      border: 1px solid var(--warn); background: #261b08; color: #fde68a;
+      padding: 6px 8px; margin-top: 6px; font-size: 11px;
+    }
+    .err-box {
+      border: 1px solid var(--err); background: #280c0c; color: #fecaca;
+      padding: 6px 8px; margin-top: 6px; font-size: 11px;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid var(--border); padding: 6px; text-align: left; vertical-align: top; }
+    th { background: #10141c; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .tag { display: inline-block; padding: 1px 5px; margin: 1px; border: 1px solid var(--accent); color: var(--accent); font-size: 11px; }
+    .muted { color: var(--muted); font-size: 11px; }
+    pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 11px; }
+    .log { max-height: 120px; overflow: auto; background: #090b10; padding: 6px; border: 1px solid var(--border); font-size: 11px; }
+    .tabs button.active { border-color: var(--accent); color: var(--accent); }
+  </style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <strong>sqlite-sync-core // SANDBOX</strong>
+    <span id="statusBadge" class="badge b-Offline">Offline</span>
+    <span id="metrics" class="muted">cursor=0 latency=-</span>
+  </div>
+  <div class="row">
+    <label class="muted">Profile:</label>
+    <select id="profileSelect" style="width:130px"></select>
+    <input id="newProfileId" placeholder="new profile" style="width:110px">
+    <button onclick="addProfile()">+ Profile</button>
+  </div>
+</header>
+
+<div class="grid">
+  <div>
+    <!-- Relay Target Loader -->
+    <div class="card">
+      <h2>Relay Target Loader</h2>
+      <div class="row">
+        <input id="relayUrl" placeholder="http://127.0.0.1:8443" style="flex:1">
+        <button class="primary" onclick="saveRelay()">Set</button>
+        <button onclick="checkHealth()">Health</button>
+      </div>
+      <div id="relayWarnings"></div>
+      <div id="healthResult" class="muted" style="margin-top:6px"></div>
+    </div>
+
+    <!-- Auth & Device -->
+    <div class="card">
+      <h2>Auth &amp; Device PoP</h2>
+      <div class="muted" id="authSummary">Not signed in</div>
+      <div style="display:grid; gap:6px; margin-top:6px">
+        <input id="tenantId" placeholder="tenant_id (e.g. demo-tenant)">
+        <input id="email" placeholder="email@example.com">
+        <input id="password" type="password" placeholder="password (min 10 chars)">
+        <div class="row">
+          <button onclick="signUp()">Sign Up</button>
+          <button class="primary" onclick="signIn()">Sign In</button>
+          <button onclick="refreshTok()">Refresh</button>
+          <button class="danger" onclick="signOut()">Sign Out</button>
+        </div>
+        <div class="row">
+          <input id="verifyToken" placeholder="email verification token" style="flex:1">
+          <button onclick="verifyEmail()">Verify</button>
+        </div>
+        <div class="row">
+          <button onclick="enrollDevice()">Enroll Device</button>
+          <button onclick="loadDevices()">List Devices</button>
+        </div>
+        <div id="devicesBox" class="muted"></div>
+      </div>
+    </div>
+
+    <!-- Sync Controls -->
+    <div class="card">
+      <h2>Sync Controls</h2>
+      <div class="row">
+        <button class="primary" onclick="syncNow()">Sync Now</button>
+        <select id="autoInterval" style="width:80px"></select>
+        <button id="autoToggleBtn" onclick="toggleAutoSync()">Auto: OFF</button>
+      </div>
+      <div id="diagBox" class="muted" style="margin-top:8px"></div>
+    </div>
+
+    <!-- Encrypted Snapshots & DR -->
+    <div class="card">
+      <h2>Encrypted Backup &amp; DR Seed</h2>
+      <div class="row">
+        <button onclick="exportSnapshot()">Export AES-256-GCM</button>
+        <button onclick="pushSeed()">Push Client Seed</button>
+      </div>
+      <div style="display:grid; gap:4px; margin-top:6px">
+        <input id="snapPath" placeholder="bundle_path">
+        <input id="snapKey" placeholder="key_hex">
+        <button onclick="restoreSnapshot()">Verify &amp; Restore Bundle</button>
+      </div>
+      <div id="snapResult" class="muted" style="margin-top:6px; word-break:break-all"></div>
+    </div>
+
+    <!-- Event Log -->
+    <div class="card">
+      <h2>Console Log</h2>
+      <div id="logBox" class="log"></div>
+    </div>
+  </div>
+
+  <div>
+    <!-- CRUD Editor -->
+    <div class="card">
+      <h2>Create / Edit Item (Instant Local SQLite + Outbox)</h2>
+      <input id="editId" type="hidden">
+      <div style="display:grid; gap:6px">
+        <div class="row">
+          <input id="itemTitle" placeholder="Title" style="flex:2">
+          <input id="itemTags" placeholder="tags (comma-separated)" style="flex:1">
+        </div>
+        <textarea id="itemBody" rows="2" placeholder="Body..."></textarea>
+        <div class="row">
+          <button class="primary" onclick="saveItem()">Save Item</button>
+          <button onclick="clearEditor()">Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="card">
+      <div class="row tabs" style="justify-content:space-between">
+        <div class="row">
+          <button id="tabItems" class="active" onclick="showTab('items')">Items</button>
+          <button id="tabOutbox" onclick="showTab('outbox')">Outbox Queue</button>
+          <button id="tabConflicts" onclick="showTab('conflicts')">Conflicts</button>
+        </div>
+        <div class="row" id="searchBar">
+          <input id="searchQ" placeholder="search..." style="width:140px" oninput="loadItems()">
+          <select id="tagFilter" style="width:110px" onchange="loadItems()"><option value="">All tags</option></select>
+          <select id="statusFilter" style="width:110px" onchange="loadItems()">
+            <option value="active">Active</option>
+            <option value="pending">Pending</option>
+            <option value="conflict">Conflict</option>
+            <option value="deleted">Deleted</option>
+            <option value="all">All</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="panelItems"></div>
+      <div id="panelOutbox" style="display:none"></div>
+      <div id="panelConflicts" style="display:none"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentState = null;
+
+function log(msg) {
+  const el = document.getElementById('logBox');
+  const ts = new Date().toISOString().slice(11, 19);
+  el.textContent = `[${ts}] ${msg}\n` + el.textContent;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function refreshState() {
+  const data = await api('/api/state');
+  currentState = data;
+  const sel = document.getElementById('profileSelect');
+  sel.innerHTML = data.profiles.map(p => `<option value="${escapeHtml(p)}" ${p===data.active.profile_id?'selected':''}>${escapeHtml(p)}</option>`).join('');
+  sel.onchange = async () => { await api('/api/profile/switch', {method:'POST', body:JSON.stringify({profile_id: sel.value})}); clearEditor(); await refreshAll(); log(`Switched to ${sel.value}`); };
+
+  const intSel = document.getElementById('autoInterval');
+  if (!intSel.options.length) {
+    intSel.innerHTML = data.intervals.map(i => `<option value="${i}">${i}</option>`).join('');
+  }
+  intSel.value = data.active.auto_sync_interval;
+
+  const a = data.active;
+  const badge = document.getElementById('statusBadge');
+  badge.textContent = a.status;
+  badge.className = 'badge b-' + a.status.split(' ')[0];
+  document.getElementById('metrics').textContent = `cursor=${a.diagnostics.last_pulled_cursor} latency=${a.last_sync_latency_ms ?? '-'}ms`;
+  document.getElementById('relayUrl').value = a.relay_url || '';
+  document.getElementById('relayWarnings').innerHTML = (a.relay_warnings || []).map(w => `<div class="warn-box">${escapeHtml(w)}</div>`).join('') + (a.last_error ? `<div class="err-box">${escapeHtml(a.last_error)}</div>` : '');
+  document.getElementById('authSummary').textContent = a.signed_in
+    ? `Signed in: ${a.email} | tenant=${a.tenant_id} | device=${a.device_id}`
+    : `Not signed in | device=${a.device_id}`;
+  if (a.last_verification_token) document.getElementById('verifyToken').value = a.last_verification_token;
+  document.getElementById('autoToggleBtn').textContent = `Auto: ${a.auto_sync_enabled ? 'ON' : 'OFF'}`;
+  document.getElementById('diagBox').textContent = `outbox=${JSON.stringify(a.diagnostics.outbox_counts)} conflicts=${a.diagnostics.unresolved_conflicts}`;
+
+  const tf = document.getElementById('tagFilter');
+  const prev = tf.value;
+  tf.innerHTML = `<option value="">All tags</option>` + (a.tags || []).map(t => `<option value="${escapeHtml(t)}" ${t===prev?'selected':''}>${escapeHtml(t)}</option>`).join('');
+}
+
+async function addProfile() {
+  const pid = document.getElementById('newProfileId').value.trim();
+  if (!pid) return;
+  await api('/api/profile/switch', {method:'POST', body:JSON.stringify({profile_id: pid})});
+  document.getElementById('newProfileId').value = '';
+  await refreshAll();
+  log(`Created/switched profile ${pid}`);
+}
+
+async function saveRelay() {
+  try {
+    const r = await api('/api/relay', {method:'POST', body:JSON.stringify({relay_url: document.getElementById('relayUrl').value})});
+    log(`Relay set to ${r.relay_url}`);
+    await refreshState();
+  } catch (e) { log(`Relay error: ${e.message}`); }
+}
+
+async function checkHealth() {
+  try {
+    const r = await api('/api/relay/health', {method:'POST'});
+    document.getElementById('healthResult').textContent = r.ok ? `OK (${r.latency_ms}ms)` : `DOWN: ${r.error || r.status_code}`;
+    await refreshState();
+  } catch (e) { log(`Health error: ${e.message}`); }
+}
+
+async function signUp() {
+  try {
+    const r = await api('/api/auth/signup', {method:'POST', body:JSON.stringify({
+      tenant_id: document.getElementById('tenantId').value,
+      email: document.getElementById('email').value,
+      password: document.getElementById('password').value,
+    })});
+    document.getElementById('verifyToken').value = r.verification_token || '';
+    log(`Registered user ${r.user_id} — verify email token populated`);
+    await refreshState();
+  } catch (e) { log(`SignUp error: ${e.message}`); }
+}
+
+async function verifyEmail() {
+  try {
+    await api('/api/auth/verify', {method:'POST', body:JSON.stringify({verification_token: document.getElementById('verifyToken').value})});
+    log('Email verified');
+    await refreshState();
+  } catch (e) { log(`Verify error: ${e.message}`); }
+}
+
+async function signIn() {
+  try {
+    const r = await api('/api/auth/signin', {method:'POST', body:JSON.stringify({
+      email: document.getElementById('email').value,
+      password: document.getElementById('password').value,
+    })});
+    log(`Signed in tenant=${r.tenant_id} device=${r.device_id}`);
+    await refreshAll();
+  } catch (e) { log(`SignIn error: ${e.message}`); await refreshState(); }
+}
+
+async function refreshTok() {
+  try { await api('/api/auth/refresh', {method:'POST'}); log('Tokens rotated'); await refreshState(); }
+  catch (e) { log(`Refresh error: ${e.message}`); await refreshState(); }
+}
+
+async function signOut() {
+  await api('/api/auth/signout', {method:'POST'});
+  log('Signed out');
+  await refreshState();
+}
+
+async function enrollDevice() {
+  try { const r = await api('/api/devices/enroll', {method:'POST', body:'{}'}); log(`Device enrolled: ${r.device_id}`); }
+  catch (e) { log(`Enroll error: ${e.message}`); }
+}
+
+async function loadDevices() {
+  try {
+    const r = await api('/api/devices');
+    document.getElementById('devicesBox').innerHTML = r.devices.map(d =>
+      `<div>${escapeHtml(d.device_id)} [${d.revoked?'REVOKED':'ACTIVE'}] ` +
+      (d.revoked ? '' : `<button onclick="revokeDevice('${escapeHtml(d.device_id)}')">Revoke</button>`) + `</div>`
+    ).join('');
+  } catch (e) { log(`Devices error: ${e.message}`); }
+}
+
+async function revokeDevice(id) {
+  try { await api('/api/devices/revoke', {method:'POST', body:JSON.stringify({device_id: id})}); log(`Revoked ${id}`); await loadDevices(); }
+  catch (e) { log(`Revoke error: ${e.message}`); }
+}
+
+async function syncNow() {
+  try {
+    const r = await api('/api/sync/now', {method:'POST'});
+    log(r.ok ? `Sync OK: pushed=${r.pushed_batches} pulled=${r.pulled_changes} cursor=${r.cursor} (${r.latency_ms}ms)` : `Sync failed: ${r.error}`);
+    await refreshAll();
+  } catch (e) { log(`Sync error: ${e.message}`); }
+}
+
+async function toggleAutoSync() {
+  const enable = !currentState.active.auto_sync_enabled;
+  const interval = document.getElementById('autoInterval').value;
+  await api('/api/sync/auto', {method:'POST', body:JSON.stringify({enabled: enable, interval})});
+  log(`Auto-sync ${enable ? 'enabled' : 'disabled'} (${interval})`);
+  await refreshState();
+}
+
+function clearEditor() {
+  document.getElementById('editId').value = '';
+  document.getElementById('itemTitle').value = '';
+  document.getElementById('itemBody').value = '';
+  document.getElementById('itemTags').value = '';
+}
+
+async function saveItem() {
+  const id = document.getElementById('editId').value;
+  const payload = {
+    title: document.getElementById('itemTitle').value,
+    body: document.getElementById('itemBody').value,
+    tags: document.getElementById('itemTags').value,
+  };
+  try {
+    if (id) {
+      await api('/api/items/update', {method:'POST', body:JSON.stringify({id, ...payload})});
+      log(`Updated item ${id}`);
+    } else {
+      const r = await api('/api/items', {method:'POST', body:JSON.stringify(payload)});
+      log(`Created item ${r.item.id}`);
+    }
+    clearEditor();
+    await refreshAll();
+  } catch (e) { log(`Save error: ${e.message}`); }
+}
+
+function editItem(item) {
+  document.getElementById('editId').value = item.id;
+  document.getElementById('itemTitle').value = item.title;
+  document.getElementById('itemBody').value = item.body;
+  document.getElementById('itemTags').value = (item.tags || []).join(', ');
+}
+
+async function delItem(id) { await api('/api/items/delete', {method:'POST', body:JSON.stringify({id})}); await refreshAll(); }
+async function restoreItem(id) { await api('/api/items/restore', {method:'POST', body:JSON.stringify({id})}); await refreshAll(); }
+
+async function loadItems() {
+  const q = encodeURIComponent(document.getElementById('searchQ').value);
+  const tag = encodeURIComponent(document.getElementById('tagFilter').value);
+  const st = encodeURIComponent(document.getElementById('statusFilter').value);
+  const r = await api(`/api/items?q=${q}&tag=${tag}&status=${st}`);
+  const rows = r.items.map(it => `<tr>
+    <td><strong>${escapeHtml(it.title)}</strong>${it.is_deleted?' <span class="badge b-Auth">DEL</span>':''}${it.has_conflict?' <span class="badge b-Conflict">CONFLICT</span>':''}${it.sync_pending?' <span class="badge b-Syncing">PENDING</span>':''}<div class="muted">${escapeHtml(it.body)}</div></td>
+    <td>${(it.tags||[]).map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join('')}</td>
+    <td class="muted">v${it.version}<br>${escapeHtml(it.updated_at.slice(11,19))}</td>
+    <td class="row">
+      <button onclick='editItem(${JSON.stringify(it).replace(/'/g,"&#39;")})'>Edit</button>
+      ${it.is_deleted ? `<button onclick="restoreItem('${it.id}')">Restore</button>` : `<button class="danger" onclick="delItem('${it.id}')">Delete</button>`}
+    </td>
+  </tr>`).join('');
+  document.getElementById('panelItems').innerHTML = `<table><thead><tr><th>Item</th><th>Tags</th><th>Meta</th><th>Actions</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="muted">No items</td></tr>'}</tbody></table>`;
+}
+
+async function loadOutbox() {
+  const r = await api('/api/outbox');
+  const rows = r.entries.map(e => `<tr><td>${escapeHtml(e.op_id.slice(0,8))}</td><td>${escapeHtml(e.operation)}</td><td>${escapeHtml(e.row_id.slice(0,8))}</td><td>v${e.base_version}</td><td>${escapeHtml(e.status)}</td><td>${e.attempt_count}</td><td class="muted">${escapeHtml(e.last_error||'')}</td></tr>`).join('');
+  document.getElementById('panelOutbox').innerHTML = `<table><thead><tr><th>op_id</th><th>op</th><th>row</th><th>base</th><th>status</th><th>tries</th><th>error</th></tr></thead><tbody>${rows||'<tr><td colspan="7" class="muted">Empty</td></tr>'}</tbody></table>`;
+}
+
+async function resolveConflict(id, choice) {
+  await api('/api/conflicts/resolve', {method:'POST', body:JSON.stringify({conflict_id: id, choice})});
+  log(`Resolved conflict ${id} with ${choice}`);
+  await refreshAll();
+}
+
+async function loadConflicts() {
+  const r = await api('/api/conflicts');
+  const rows = r.conflicts.map(c => `<tr>
+    <td class="muted">${escapeHtml(c.conflict_id.slice(0,8))}<br>${c.resolved?'RESOLVED':'OPEN'}</td>
+    <td><pre>${escapeHtml(JSON.stringify(c.local_payload, null, 2))}</pre></td>
+    <td><pre>${escapeHtml(JSON.stringify(c.remote_payload, null, 2))}</pre></td>
+    <td>${c.resolved ? escapeHtml(c.resolution_json) : `<div style="display:grid;gap:4px"><button onclick="resolveConflict('${c.conflict_id}','keep_local')">Keep Local</button><button onclick="resolveConflict('${c.conflict_id}','keep_remote')">Keep Remote</button><button class="primary" onclick="resolveConflict('${c.conflict_id}','merge')">Merge</button></div>`}</td>
+  </tr>`).join('');
+  document.getElementById('panelConflicts').innerHTML = `<table><thead><tr><th>ID</th><th>Local</th><th>Remote</th><th>Resolve</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="muted">No conflicts</td></tr>'}</tbody></table>`;
+}
+
+async function exportSnapshot() {
+  try {
+    const r = await api('/api/snapshot/export', {method:'POST', body:'{}'});
+    document.getElementById('snapPath').value = r.bundle_path;
+    document.getElementById('snapKey').value = r.key_hex;
+    document.getElementById('snapResult').textContent = `Exported sha256=${r.metadata.plaintext_sha256.slice(0,16)}...`;
+    log(`Snapshot exported: ${r.bundle_path}`);
+  } catch (e) { log(`Export error: ${e.message}`); }
+}
+
+async function restoreSnapshot() {
+  try {
+    const r = await api('/api/snapshot/restore', {method:'POST', body:JSON.stringify({bundle_path: document.getElementById('snapPath').value, key_hex: document.getElementById('snapKey').value})});
+    document.getElementById('snapResult').textContent = `Verified & restored: ${r.restored_path}`;
+    log('Snapshot verified & restored');
+  } catch (e) { log(`Restore error: ${e.message}`); }
+}
+
+async function pushSeed() {
+  try {
+    const r = await api('/api/dr/seed', {method:'POST'});
+    log(`Client seed pushed: accepted=${r.accepted_op_ids.length} cursor=${r.server_cursor}`);
+  } catch (e) { log(`Seed error: ${e.message}`); }
+}
+
+function showTab(name) {
+  ['items','outbox','conflicts'].forEach(t => {
+    document.getElementById('panel' + t[0].toUpperCase() + t.slice(1)).style.display = t === name ? '' : 'none';
+    document.getElementById('tab' + t[0].toUpperCase() + t.slice(1)).classList.toggle('active', t === name);
+  });
+  document.getElementById('searchBar').style.display = name === 'items' ? '' : 'none';
+  if (name === 'outbox') loadOutbox();
+  if (name === 'conflicts') loadConflicts();
+}
+
+async function refreshAll() {
+  await refreshState();
+  await loadItems();
+  await loadOutbox();
+  await loadConflicts();
+}
+
+refreshAll();
+</script>
+</body>
+</html>

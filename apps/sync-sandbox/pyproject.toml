@@ -1,0 +1,6 @@
+[project]
+name = "sync-sandbox"
+version = "0.1.0"
+description = "Reference multi-profile sandbox console for sqlite-sync-core and sync-relay."
+requires-python = ">=3.11"
+dependencies = ["sync-core"]

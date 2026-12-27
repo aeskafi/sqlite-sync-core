@@ -1,0 +1,6 @@
+[project]
+name = "legacy-bridge"
+version = "0.1.0"
+description = "Non-destructive legacy repository/DAO adapters and legacy_id_map helpers for sqlite-sync-core."
+requires-python = ">=3.11"
+dependencies = ["sync-core"]
