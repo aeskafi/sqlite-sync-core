@@ -232,8 +232,10 @@ async function refreshState() {
   const badge = document.getElementById('statusBadge');
   badge.textContent = a.status;
   badge.className = 'badge b-' + a.status.split(' ')[0];
-  document.getElementById('metrics').textContent = `cursor=${a.diagnostics.last_pulled_cursor} latency=${a.last_sync_latency_ms ?? '-'}ms`;
-  document.getElementById('relayUrl').value = a.relay_url || '';
+  const lastTime = a.last_sync_at ? a.last_sync_at.slice(11, 19) + 'Z' : '-';
+  document.getElementById('metrics').textContent = `cursor=${a.diagnostics.last_pulled_cursor} latency=${a.last_sync_latency_ms ?? '-'}ms last=${lastTime}`;
+  const relayInput = document.getElementById('relayUrl');
+  if (document.activeElement !== relayInput) relayInput.value = a.relay_url || '';
   document.getElementById('relayWarnings').innerHTML = (a.relay_warnings || []).map(w => `<div class="warn-box">${escapeHtml(w)}</div>`).join('') + (a.last_error ? `<div class="err-box">${escapeHtml(a.last_error)}</div>` : '');
   document.getElementById('authSummary').textContent = a.signed_in
     ? `Signed in: ${a.email} | tenant=${a.tenant_id} | device=${a.device_id}`
@@ -378,7 +380,11 @@ async function saveItem() {
   } catch (e) { log(`Save error: ${e.message}`); }
 }
 
-function editItem(item) {
+const itemsById = {};
+
+function editItemById(id) {
+  const item = itemsById[id];
+  if (!item) return;
   document.getElementById('editId').value = item.id;
   document.getElementById('itemTitle').value = item.title;
   document.getElementById('itemBody').value = item.body;
@@ -393,13 +399,15 @@ async function loadItems() {
   const tag = encodeURIComponent(document.getElementById('tagFilter').value);
   const st = encodeURIComponent(document.getElementById('statusFilter').value);
   const r = await api(`/api/items?q=${q}&tag=${tag}&status=${st}`);
+  Object.keys(itemsById).forEach(k => delete itemsById[k]);
+  for (const it of r.items) itemsById[it.id] = it;
   const rows = r.items.map(it => `<tr>
     <td><strong>${escapeHtml(it.title)}</strong>${it.is_deleted?' <span class="badge b-Auth">DEL</span>':''}${it.has_conflict?' <span class="badge b-Conflict">CONFLICT</span>':''}${it.sync_pending?' <span class="badge b-Syncing">PENDING</span>':''}<div class="muted">${escapeHtml(it.body)}</div></td>
     <td>${(it.tags||[]).map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join('')}</td>
     <td class="muted">v${it.version}<br>${escapeHtml(it.updated_at.slice(11,19))}</td>
     <td class="row">
-      <button onclick='editItem(${JSON.stringify(it).replace(/'/g,"&#39;")})'>Edit</button>
-      ${it.is_deleted ? `<button onclick="restoreItem('${it.id}')">Restore</button>` : `<button class="danger" onclick="delItem('${it.id}')">Delete</button>`}
+      <button onclick="editItemById('${escapeHtml(it.id)}')">Edit</button>
+      ${it.is_deleted ? `<button onclick="restoreItem('${escapeHtml(it.id)}')">Restore</button>` : `<button class="danger" onclick="delItem('${escapeHtml(it.id)}')">Delete</button>`}
     </td>
   </tr>`).join('');
   document.getElementById('panelItems').innerHTML = `<table><thead><tr><th>Item</th><th>Tags</th><th>Meta</th><th>Actions</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="muted">No items</td></tr>'}</tbody></table>`;
@@ -463,12 +471,29 @@ function showTab(name) {
   if (name === 'conflicts') loadConflicts();
 }
 
+let lastSeenSyncAt = null;
+let lastSeenCursor = null;
+
 async function refreshAll() {
   await refreshState();
+  const a = currentState && currentState.active;
+  if (a && (a.last_sync_at !== lastSeenSyncAt || a.diagnostics.last_pulled_cursor !== lastSeenCursor)) {
+    if (lastSeenSyncAt !== null && a.last_sync_at) {
+      log(`Auto-refresh: status=${a.status} cursor=${a.diagnostics.last_pulled_cursor} (${a.last_sync_latency_ms ?? '-'}ms)`);
+    }
+    lastSeenSyncAt = a.last_sync_at;
+    lastSeenCursor = a.diagnostics.last_pulled_cursor;
+  }
   await loadItems();
   await loadOutbox();
   await loadConflicts();
 }
+
+setInterval(() => {
+  if (currentState && currentState.active && currentState.active.auto_sync_enabled) {
+    refreshAll().catch(() => {});
+  }
+}, 3000);
 
 refreshAll();
 </script>

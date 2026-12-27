@@ -121,6 +121,7 @@ class SandboxProfile:
         self.keys_dir = self.dir / "keys"
         self.keystore = SandboxRestrictedKeyStore(self.keys_dir)
         self._lock = threading.RLock()
+        self._sync_lock = threading.Lock()
 
         self.db = SyncDatabase(self.db_path, auto_migrate=True)
         self.db.conn.executescript(ITEMS_TABLE_DDL)
@@ -128,7 +129,7 @@ class SandboxProfile:
         self.session = ProfileSession()
         self._load_persisted_config()
         if not self.session.device_id:
-            self.session.device_id = f"sbx-{self.profile_id}-{uuidv7()[:8]}"
+            self.session.device_id = f"sbx-{self.profile_id}-{uuidv7()}"
             self._save_persisted_config()
 
         self._auto_stop = threading.Event()
@@ -177,7 +178,7 @@ class SandboxProfile:
         )
 
     def _get_or_enroll_local_signer(self) -> tuple[DeviceSigner, str, bool]:
-        device_id = self.session.device_id or f"sbx-{uuidv7()[:8]}"
+        device_id = self.session.device_id or f"sbx-{uuidv7()}"
         self.session.device_id = device_id
         existing = self.keystore.load_private_key(device_id)
         if existing is not None:
@@ -536,10 +537,18 @@ class SandboxProfile:
         )
 
     def sync_now(self) -> dict[str, Any]:
-        with self._lock:
-            self.session.status = "Syncing"
-        t0 = time.perf_counter()
+        if not self._sync_lock.acquire(blocking=False):
+            return {
+                "ok": True,
+                "skipped_concurrent": True,
+                "cursor": self._outbox().diagnostics()["last_pulled_cursor"],
+                "latency_ms": self.session.last_sync_latency_ms,
+                "status": self.session.status,
+            }
         try:
+            with self._lock:
+                self.session.status = "Syncing"
+            t0 = time.perf_counter()
             client = self._build_sync_client()
             result = client.sync_once()
             latency_ms = round((time.perf_counter() - t0) * 1000, 2)
@@ -584,6 +593,8 @@ class SandboxProfile:
             self.session.status = "Offline"
             self.session.last_error = str(exc)
             return {"ok": False, "error": str(exc), "status": self.session.status}
+        finally:
+            self._sync_lock.release()
 
     def set_auto_sync(self, enabled: bool, interval_key: str = "30s") -> dict[str, Any]:
         if interval_key not in ALLOWED_SYNC_INTERVALS:
